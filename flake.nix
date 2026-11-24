@@ -17,13 +17,16 @@
     };
 
     utils = import ./utils.nix { inherit pkgs; };
-    llama = import ./llama.nix { inherit pkgs; };
+    llama-cpp-master-rocm = pkgs.callPackage ./llama/llama-cpp-master.nix {
+      useRocm = true;
+    };
+    llama = import ./llama.nix { inherit pkgs llama-cpp-master-rocm; };
     stable-diffusion = import ./stable-diffusion.nix { inherit pkgs utils; };
   in {
     devShells.${system}.default = pkgs.mkShell {
       packages = llama.commands ++ stable-diffusion.commands;
 
-      MODEL = "Qwen3.8-27B-UD-Q3_K_XL";
+      MODEL = "Qwen3.8-27B-UD-IQ4_XS";
       SD_MODEL = "Krea2-Turbo";
     };
   };

@@ -1,16 +1,17 @@
 {
   pkgs,
+  llama-cpp-master-rocm,
   modelsIni ? ./llama/models.ini,
 }: let
   promptsDir = "./text/prompts";
   benchDir = "./text/bench";
 in {
   commands = [
-    pkgs.llama-cpp-rocm
+    llama-cpp-master-rocm
 
     (pkgs.writeShellApplication {
       name = "rocm-server";
-      runtimeInputs = [pkgs.llama-cpp-rocm];
+      runtimeInputs = [llama-cpp-master-rocm];
       text = ''
         mkdir -p ./log
         exec llama-server \
@@ -25,7 +26,7 @@ in {
 
     (pkgs.writeShellApplication {
       name = "benchmark-prompt";
-      runtimeInputs = [pkgs.llama-cpp-rocm];
+      runtimeInputs = [llama-cpp-master-rocm];
       text = ''
         PROMPT_NAME="''${1:?}"
         PROMPT_FILE="${promptsDir}/$PROMPT_NAME.md"
@@ -46,7 +47,7 @@ in {
 
     (pkgs.writeShellApplication {
       name = "oneshot";
-      runtimeInputs = [pkgs.llama-cpp-rocm];
+      runtimeInputs = [llama-cpp-master-rocm];
       text = ''
         PROMPT="''${1:?}"
         llama-completion \
@@ -60,7 +61,7 @@ in {
 
     (pkgs.writeShellApplication {
       name = "chat";
-      runtimeInputs = [pkgs.llama-cpp-rocm];
+      runtimeInputs = [llama-cpp-master-rocm];
       text = ''
         PROMPT="''${1:-}"
         exec llama-cli \
