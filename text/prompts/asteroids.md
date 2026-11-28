@@ -1,18 +1,14 @@
 # Asteroids (1979) in Bevy: module design
 
-## Scope
-* player ship: rotate, thrust, wrap around screen edges
-* bullets: fire in facing direction, wrap around once
-* asteroids: large, medium, small; splitting into 2 fragments, spawn at edges
-* collisions: bullet-asteroid, ship-asteroid
+Design the module structure for the game described below.
+
+## Game scope
+* player ship rotates and thrusts, wraps around screen edges
+* bullets fire in the ship facing direction and wrap around once
+* asteroids come in large, medium and small sizes; a hit asteroid splits into 2 fragments of the next smaller size, large asteroids spawn at screen edges
+* collisions: bullet with asteroid, ship with asteroid
 * 3 lives, score, game over screen
 
-## Task
-* list game modules, each with one responsibility
-* for each module write public api: function signatures with argument and return types
-* no implementation details, no function bodies
-* draw a mermaid graph showing dependency direction between modules
-
-## Output format
-* one `##` section per module: name, responsibility in one sentence, public api list
-* one `##` section `Dependencies` with a single mermaid `graph TD` block
+## Deliverable
+* for each module: name, one-sentence responsibility, public api as function signatures with argument and return types
+* then a section `Dependencies` with a mermaid `graph TD` block showing dependency direction between modules

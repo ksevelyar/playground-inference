@@ -5,32 +5,7 @@
 }: let
   promptsDir = "./text/prompts";
   benchDir = "./text/bench";
-
-  readModelFlags = ''
-    read_model_flags() {
-      local selected_model="$1"
-      awk -v selected_model="''${selected_model}" '
-        /^\[/ { in_section = ($0 ~ "^\\[" selected_model "\\]$") }
-        in_section && /=/ {
-          split($0, pair, "=")
-          key = pair[1]; sub(/^[ \t]+/, "", key); sub(/[ \t]+$/, "", key)
-          value = pair[2]; sub(/^[ \t]+/, "", value); sub(/[ \t]+$/, "", value)
-          if (key == "load-on-startup") next
-          if (key == "ctx-checkpoints") next
-          if (key == "load-mode") next
-          print "--" key " " value
-        }
-      ' ${modelsIni}
-    }
-
-    load_model_flags() {
-      model_flags=()
-      local flag_key flag_value
-      while read -r flag_key flag_value; do
-        model_flags+=("''${flag_key}" "''${flag_value}")
-      done < <(read_model_flags "''${MODEL:?}")
-    }
-  '';
+  serverUrl = "http://127.0.0.1:8080/v1/chat/completions";
 in {
   commands = [
     llama-cpp-master-rocm
@@ -52,12 +27,9 @@ in {
 
     (pkgs.writeShellApplication {
       name = "benchmark-prompt";
-      runtimeInputs = [llama-cpp-master-rocm];
+      runtimeInputs = [pkgs.curl pkgs.jq];
       text = ''
-        ${readModelFlags}
-        declare -a model_flags=()
-        load_model_flags
-
+        MODEL="''${MODEL:?}"
         PROMPT_NAME="''${1:?}"
         PROMPT_FILE="${promptsDir}/$PROMPT_NAME.md"
         run_timestamp="$(date +%Y-%m-%d_%H-%M-%S)"
@@ -65,29 +37,36 @@ in {
 
         mkdir -p "${benchDir}"
 
-        llama-completion \
-          "''${model_flags[@]}" \
-          --perf \
-          --single-turn --no-display-prompt --no-conversation \
-          --prompt "$(cat "$PROMPT_FILE")" > "$out"
+        jq -n \
+          --arg model "$MODEL" \
+          --rawfile prompt "$PROMPT_FILE" \
+          '{
+            model: $model,
+            messages: [{role: "user", content: $prompt}],
+            temperature: 0.1,
+            seed: 42,
+            cache_prompt: true,
+            reasoning_effort: "low"
+          }' > /tmp/benchmark-request.json
+
+        log_lines_before_request="$(wc -l < ./log/router.log 2>/dev/null || echo 0)"
+
+        curl -sS -X POST "${serverUrl}" \
+          -H "Content-Type: application/json" \
+          -d @/tmp/benchmark-request.json \
+          -o /tmp/benchmark-response.json
+
+        {
+          jq -r '.choices[0].message.content // .error.message' /tmp/benchmark-response.json
+          echo
+          echo "## Server timings"
+          tail -n "+$((log_lines_before_request + 1))" ./log/router.log \
+            | grep -E 'prompt eval time|eval time|prompt eval speed|eval speed|total time|n_gen' \
+            || true
+        } > "$out"
 
         echo "Wrote $out"
       '';
     })
-
-    (pkgs.writeShellApplication {
-      name = "oneshot";
-      runtimeInputs = [llama-cpp-master-rocm];
-      text = ''
-        PROMPT="''${1:?}"
-        llama-completion \
-          --models-preset ${modelsIni} \
-          --model "''${MODEL:?}" \
-          --log-verbosity 0 \
-          --single-turn --no-display-prompt --no-conversation \
-          --prompt "$PROMPT"
-      '';
-    })
-
   ];
 }

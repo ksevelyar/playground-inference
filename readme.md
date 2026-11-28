@@ -14,14 +14,17 @@ rocm-server
 
 ### Benchmark a Prompt
 
+Inside the shell (start `rocm-server` first):
+
 ```
 nix develop
 
 MODEL=Inkling-2-Mini-UD-IQ3_XXS benchmark-prompt asteroids
 ```
 
-Reads the model section from `llama/models.ini`, writes output and `--perf`
-numbers to `text/bench/<MODEL>-<PROMPT>-<TIMESTAMP>.md`.
+Sends a deterministic chat request to the running server and writes
+response text and server timings to `text/bench/<MODEL>-<PROMPT>-<TIMESTAMP>.md`.
+Sampling lives in the request; `llama/models.ini` sections provide load-time flags only.
 
 ## Image Generation
 ```
