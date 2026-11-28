@@ -282,8 +282,6 @@ effectiveStdenv.mkDerivation (finalAttrs: {
     HIP_DEVICE_LIB_PATH = "${rocmPackages.rocm-device-libs}/amdgcn/bitcode";
   };
 
-  # TODO(SomeoneSerge): It's better to add proper install targets at the CMake level,
-  # if they haven't been added yet.
   postInstall = ''
     mkdir -p $out/include
     cp $src/include/llama.h $out/include/

@@ -21,6 +21,12 @@ benchmark-prompt asteroids
 Wrote ./text/bench/Qwen3.6-27B-Q3_K_M-asteroids.md
 ```
 
+Each run writes a timestamped file, so outputs from different llama settings stay separate:
+
+```
+Wrote ./text/bench/Qwen3.6-27B-Q3_K_M-asteroids-2026-07-01_14-32-05.md
+```
+
 ## `oneshot`
 Generate a single response.
 ```
@@ -30,17 +36,8 @@ oneshot "say hello in Spanish"
 ¡Hola!
 ```
 
-## `chat`
-Interactive chat session.
-```
-chat "your role is a helpful assistant"
-```
-```
-<opens interactive REPL>
-```
-
 ## Env
-All commands use MODEL env, you can override MODEL with `MODEL=Qwen3-14B-Q4_K_M benchmark-model`.
+All commands use MODEL env, you can override MODEL with `MODEL=Qwen3-14B-Q4_K_M benchmark-prompt`.
 
 Model is auto-downloaded from Hugging Face on first run.
 

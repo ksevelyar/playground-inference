@@ -1,19 +1,18 @@
-# Produce a development plan for implementing Asteroids (1979) in Bevy
+# Asteroids (1979) in Bevy: module design
 
-## Goals
-* Decompose the game into implementation tasks.
-* Optimize for economy of complexity.
-* Justify complexity before introducing it.
+## Scope
+* player ship: rotate, thrust, wrap around screen edges
+* bullets: fire in facing direction, wrap around once
+* asteroids: large, medium, small; splitting into 2 fragments, spawn at edges
+* collisions: bullet-asteroid, ship-asteroid
+* 3 lives, score, game over screen
 
-## Structure should include:
-* Bird's-eye overview
-* Contract
-* Architecture
-* Task breakdown to implement first alpha, proof of concept
-* Integration test
+## Task
+* list game modules, each with one responsibility
+* for each module write public api: function signatures with argument and return types
+* no implementation details, no function bodies
+* draw a mermaid graph showing dependency direction between modules
 
-## Constraints:
-* Focus on decisions, responsibilities, boundaries, dependencies, and rationale.
-* Every sentence must add information, justification, or risk reduction.
-* Be highly information-dense and concise.
-* Output markdown with ## headers for each section, ouput only the plan.
+## Output format
+* one `##` section per module: name, responsibility in one sentence, public api list
+* one `##` section `Dependencies` with a single mermaid `graph TD` block
