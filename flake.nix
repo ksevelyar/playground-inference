@@ -13,14 +13,17 @@
 
     pkgs = import nixpkgs {
       inherit system;
-      config.allowUnfree = true;
+      config = {
+        allowUnfree = true;
+        rocmSupport = true;
+      };
     };
 
     utils = import ./utils.nix { inherit pkgs; };
-    llama-cpp-master-rocm = pkgs.callPackage ./llama/llama-cpp-master.nix {
-      useRocm = true;
+    llama = import ./llama.nix {
+      inherit pkgs;
+      llama-cpp-rocm = pkgs.llama-cpp-rocm;
     };
-    llama = import ./llama.nix { inherit pkgs llama-cpp-master-rocm; };
     stable-diffusion = import ./stable-diffusion.nix { inherit pkgs utils; };
   in {
     devShells.${system}.default = pkgs.mkShell {

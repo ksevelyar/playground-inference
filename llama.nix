@@ -1,6 +1,6 @@
 {
   pkgs,
-  llama-cpp-master-rocm,
+  llama-cpp-rocm,
   modelsIni ? ./llama/models.ini,
 }: let
   promptsDir = "./text/prompts";
@@ -8,11 +8,11 @@
   serverUrl = "http://127.0.0.1:8080/v1/chat/completions";
 in {
   commands = [
-    llama-cpp-master-rocm
+    llama-cpp-rocm
 
     (pkgs.writeShellApplication {
       name = "rocm-server";
-      runtimeInputs = [llama-cpp-master-rocm];
+      runtimeInputs = [llama-cpp-rocm];
       text = ''
         mkdir -p ./log
         exec llama-server \
