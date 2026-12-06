@@ -45,11 +45,6 @@
               mcp="blender"
               launcher="blender"
               ;;
-            community)
-              tools="read,ls"
-              mcp="blender-community"
-              launcher="blender-community"
-              ;;
             cli)
               tools="bash,read,ls,write,edit"
               mcp=""
@@ -115,7 +110,7 @@ Input files are in $task_directory. Save the requested files in $result."
           status=0
 
           for task in level knight-armor sliding-door; do
-            for setup in blender community cli; do
+            for setup in blender cli; do
               printf '\n=== %s / %s ===\n' "$task" "$setup"
               if benchmark "$task" "$provider" "$model" "$setup"; then
                 printf 'Completed: %s / %s\n' "$task" "$setup"
