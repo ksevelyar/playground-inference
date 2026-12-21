@@ -19,22 +19,22 @@ Start `rocm-server` first. Model section from `llama/models.ini` provides load-t
 benchmark-prompt asteroids
 ```
 ```
-Wrote ./text/bench/Inkling-2-Mini-UD-IQ3_XXS-asteroids-2026-11-28_23-21-43.md
+Wrote ./text/bench/inkling2-code-asteroids-<TIMESTAMP>.md
 ```
 
 Each run writes a timestamped file with the response text and the server timings block (prompt eval tok/s, generation tok/s, total time).
 
-To run the kept max-context variant, flip `load-on-startup` to it in `llama/models.ini` and restart `rocm-server`, then:
+To run the 131k code variant, set `MODEL` and send a request (router loads on demand):
 
 ```
-MODEL=Inkling-2-Mini-UD-IQ3_XXS-Moe-Cpu4-131k benchmark-prompt asteroids
+MODEL=inkling2-code benchmark-prompt asteroids
 ```
+
+Presets in `llama/models.ini`: `inkling2-vision` (65k + projector), `inkling2-code` (131k, text-only), `qwen4-vision` (65k + projector), `qwen4-code` (131k, text-only).
 
 ## Env
-`benchmark-prompt` uses the MODEL env: `MODEL=Inkling-2-Mini-UD-IQ3_XXS benchmark-prompt asteroids`.
+`benchmark-prompt` uses the MODEL env: `MODEL=inkling2-code benchmark-prompt asteroids`.
 The dev shell sets a default via `MODEL` in `flake.nix`, so override inside the shell, not before `nix develop`.
 
 Model is auto-downloaded from Hugging Face on first run.
-
-Only one `load-on-startup = true` section is allowed (see `--models-max 1` in `rocm-server`).
 

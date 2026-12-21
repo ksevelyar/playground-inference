@@ -19,7 +19,7 @@ Inside the shell (start `rocm-server` first):
 ```
 nix develop
 
-MODEL=Inkling-2-Mini-UD-IQ3_XXS benchmark-prompt asteroids
+MODEL=inkling2-code benchmark-prompt asteroids
 ```
 
 Sends a deterministic chat request to the running server and writes

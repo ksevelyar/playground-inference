@@ -125,7 +125,7 @@ Input files are in $task_directory. Save the requested files in $result."
         '')
       ];
 
-      MODEL = "Qwen3.8-27B-UD-IQ4_XS";
+      MODEL = "qwen4-vision";
       SD_MODEL = "Krea2-Turbo";
     };
   };
