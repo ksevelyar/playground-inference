@@ -1,6 +1,7 @@
 .direnv
 
 text/models
+radiance/models
 graphics/models
 graphics/output
 log/

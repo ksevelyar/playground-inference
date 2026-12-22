@@ -10,21 +10,28 @@ nix develop
 rocm-server
 ```
 
-### Connect pi or other agent using `http://127.0.0.1:8080/v1`
+Connect pi or another agent at `http://127.0.0.1:8080/v1`.
+
+For Radiance, put `.rad` models at the paths in `radiance/models.yaml`, then run:
+
+```
+radiance-server
+```
+
+Radiance listens on `http://127.0.0.1:8000/v1`.
 
 ### Benchmark a Prompt
 
-Inside the shell (start `rocm-server` first):
+Inside the shell, start the corresponding server first:
 
 ```
 nix develop
 
-MODEL=inkling2-code benchmark-prompt asteroids
+MODEL=qwen4-code benchmark-prompt asteroids llama
+MODEL=qwen4-code benchmark-prompt asteroids radiance
 ```
 
-Sends a deterministic chat request to the running server and writes
-response text and server timings to `text/bench/<MODEL>-<PROMPT>-<TIMESTAMP>.md`.
-Sampling lives in the request; `llama/models.ini` sections provide load-time flags only.
+The server argument defaults to `llama`. The command sends the same chat request to either server and writes response text, server timings and token usage to `text/bench/<SERVER>-<MODEL>-<PROMPT>-<TIMESTAMP>.md`. The servers handle prompt caching independently; compare cache hits when interpreting prefill speed.
 
 ## Image Generation
 ```

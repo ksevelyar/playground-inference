@@ -27,9 +27,20 @@
       llama-cpp-rocm = pkgs.llama-cpp-rocm;
     };
     stable-diffusion = import ./stable-diffusion.nix { inherit pkgs utils; };
+    radiance = pkgs.callPackage ./radiance/package.nix {};
   in {
+    packages.${system}.radiance = radiance;
+
     devShells.${system}.default = pkgs.mkShell {
       packages = llama.commands ++ stable-diffusion.commands ++ [
+        radiance
+        (pkgs.writeShellApplication {
+          name = "radiance-server";
+          runtimeInputs = [ radiance ];
+          text = ''
+            exec radiance --config ./radiance/models.yaml "$@"
+          '';
+        })
         shodan.packages.${system}.default
         (pkgs.writeShellScriptBin "benchmark" ''
           set -euo pipefail
