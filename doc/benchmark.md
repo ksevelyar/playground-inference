@@ -3,7 +3,7 @@
 ## Requirements
 
 * User can run `benchmark <provider> <benchmark-name>`.
-* User can benchmark the Asteroids starter in `benchmarks/asteroids/`.
+* User can benchmark the Asteroids starter in `benchmark/tasks/asteroids/`.
 * Each run uses a temporary copy of the starter and leaves the original unchanged.
 * The benchmark uses Shodan with a blank system prompt and the benchmark prompt.
 * User sees Shodan's benchmark results, including the final response and measurements.

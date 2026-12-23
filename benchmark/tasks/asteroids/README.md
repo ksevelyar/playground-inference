@@ -3,7 +3,7 @@
 Enter the benchmark's pinned development shell:
 
 ```sh
-cd benchmarks/asteroids
+cd benchmark/tasks/asteroids
 nix develop
 trunk serve --locked
 ```

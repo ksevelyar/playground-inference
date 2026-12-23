@@ -1,0 +1,188 @@
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+fn write_script(path: &Path, contents: &str) {
+    fs::write(
+        path,
+        format!(
+            "#!{}\n{contents}\n",
+            std::env::var("TEST_SHELL").unwrap_or_else(|_| "/bin/sh".to_owned())
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn create_fixture() -> TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let starter = root.path().join("benchmark/tasks/asteroids");
+    fs::create_dir_all(starter.join("src")).unwrap();
+    fs::create_dir_all(starter.join("target")).unwrap();
+    fs::create_dir_all(starter.join("dist")).unwrap();
+    fs::create_dir_all(root.path().join("bin")).unwrap();
+    fs::write(root.path().join("flake.nix"), "{}").unwrap();
+    fs::write(starter.join("prompt.md"), "Implement asteroids").unwrap();
+    fs::write(starter.join("src/main.rs"), "starter").unwrap();
+    root
+}
+
+fn create_command(root: &Path, provider: &str, benchmark: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_benchmark"));
+    command
+        .current_dir(root)
+        .args([provider, benchmark])
+        .env("PATH", root.join("bin"))
+        .env("TEST_ROOT", root);
+    command
+}
+
+#[test]
+fn run_cloud_benchmark_in_isolated_workspace() {
+    let root = create_fixture();
+    write_script(
+        &root.path().join("bin/shdn"),
+        r#"
+pwd > "$TEST_ROOT/workspace"
+printf '%s\n' "$@" > "$TEST_ROOT/args"
+[ -f src/main.rs ] && [ ! -e target ] && [ ! -e dist ] || exit 3
+printf changed > src/main.rs
+printf '{"status":"completed"}\n'
+"#,
+    );
+    let output = create_command(root.path(), "openrouter", "asteroids")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"{\"status\":\"completed\"}\n");
+    assert_eq!(
+        fs::read_to_string(root.path().join("args")).unwrap(),
+        "--provider\nopenrouter\n--system-prompt\nblank\n--tools\nbash,read,ls,write,edit\n--prompt\nImplement asteroids\n--benchmark\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("benchmark/tasks/asteroids/src/main.rs")).unwrap(),
+        "starter"
+    );
+    let workspace = fs::read_to_string(root.path().join("workspace")).unwrap();
+    assert!(!Path::new(workspace.trim()).exists());
+}
+
+#[test]
+fn show_results_when_shodan_fails() {
+    let root = create_fixture();
+    write_script(
+        &root.path().join("bin/shdn"),
+        "printf '{\"status\":\"failed\"}\\n'; exit 2",
+    );
+    let output = create_command(root.path(), "openrouter", "asteroids")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(output.stdout, b"{\"status\":\"failed\"}\n");
+}
+
+#[test]
+fn reject_unknown_benchmark_before_starting_provider() {
+    let root = create_fixture();
+    let output = create_command(root.path(), "llama", "unknown")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown benchmark"));
+}
+
+#[test]
+fn serve_fake_provider() {
+    if std::env::var_os("BENCHMARK_FAKE_SERVER").is_none() {
+        return;
+    }
+    let listener = TcpListener::bind("127.0.0.1:8080").unwrap();
+    for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let mut request = [0; 1024];
+        let _ = stream.read(&mut request);
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+    }
+}
+
+#[test]
+fn manage_local_provider_lifecycle() {
+    let root = create_fixture();
+    let test_binary = std::env::current_exe().unwrap();
+    write_script(
+        &root.path().join("bin/rocm-server"),
+        &format!(
+            "BENCHMARK_FAKE_SERVER=1 exec '{}' --exact serve_fake_provider --nocapture",
+            test_binary.display()
+        ),
+    );
+    write_script(
+        &root.path().join("bin/shdn"),
+        "printf '{\"status\":\"completed\"}\\n'",
+    );
+    let output = create_command(root.path(), "llama", "asteroids")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"{\"status\":\"completed\"}\n");
+    assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
+
+    write_script(&root.path().join("bin/shdn"), "exit 2");
+    let output = create_command(root.path(), "llama", "asteroids")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
+
+    let occupied = TcpListener::bind("127.0.0.1:8080").unwrap();
+    let output = create_command(root.path(), "llama", "asteroids")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unavailable"));
+    drop(occupied);
+
+    interrupt_run_and_check_workspace(root.path(), "llama");
+    assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
+}
+
+#[test]
+fn clean_workspace_when_cloud_run_is_interrupted() {
+    let root = create_fixture();
+    interrupt_run_and_check_workspace(root.path(), "openrouter");
+}
+
+fn interrupt_run_and_check_workspace(root: &Path, provider: &str) {
+    write_script(
+        &root.join("bin/shdn"),
+        "pwd > \"$TEST_ROOT/workspace\"; while :; do :; done",
+    );
+    let mut child = create_command(root, provider, "asteroids")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !root.join("workspace").exists() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let workspace = fs::read_to_string(root.join("workspace")).unwrap();
+    unsafe { libc::kill(i32::try_from(child.id()).unwrap(), libc::SIGINT) };
+    assert!(!child.wait().unwrap().success());
+    assert!(!Path::new(workspace.trim()).exists());
+}

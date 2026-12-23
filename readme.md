@@ -20,18 +20,16 @@ radiance-server
 
 Radiance listens on `http://127.0.0.1:8000/v1`.
 
-### Benchmark a Prompt
+### Run a Benchmark
 
-Inside the shell, start the corresponding server first:
+Configure a provider and its default model in Shodan, then run:
 
 ```
 nix develop
-
-MODEL=qwen4-code benchmark-prompt asteroids llama
-MODEL=qwen4-code benchmark-prompt asteroids radiance
+benchmark llama asteroids
 ```
 
-The server argument defaults to `llama`. The command sends the same chat request to either server and writes response text, server timings and token usage to `text/bench/<SERVER>-<MODEL>-<PROMPT>-<TIMESTAMP>.md`. The servers handle prompt caching independently; compare cache hits when interpreting prefill speed.
+The runner starts and stops local llama or Radiance servers. Configure their Shodan addresses as `http://127.0.0.1:8080` for llama and `http://127.0.0.1:8000` for Radiance. Cloud providers such as `openrouter` use the existing Shodan configuration. The benchmark runs in a temporary workspace and prints Shodan's result as JSON. Generated files are removed with the workspace.
 
 ## Image Generation
 ```
