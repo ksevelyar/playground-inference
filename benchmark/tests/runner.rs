@@ -78,6 +78,67 @@ printf '{"status":"completed"}\n'
 }
 
 #[test]
+fn run_any_task_from_tasks_directory() {
+    let root = create_fixture();
+    let task = root.path().join("benchmark/tasks/asteroids-plan");
+    fs::create_dir(&task).unwrap();
+    fs::write(task.join("prompt.md"), "Design asteroids").unwrap();
+    fs::write(task.join("reference.bin"), [0, 1, 2]).unwrap();
+    write_script(
+        &root.path().join("bin/shdn"),
+        r#"
+printf '%s\n' "$@" > "$TEST_ROOT/args"
+[ -f reference.bin ] && [ ! -e src/main.rs ] || exit 3
+printf changed > reference.bin
+"#,
+    );
+    let output = create_command(root.path(), "openrouter", "asteroids-plan")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        fs::read_to_string(root.path().join("args"))
+            .unwrap()
+            .contains("--prompt\nDesign asteroids\n")
+    );
+    assert_eq!(fs::read(task.join("reference.bin")).unwrap(), [0, 1, 2]);
+}
+
+#[test]
+fn pass_selected_model_to_shodan() {
+    let root = create_fixture();
+    write_script(
+        &root.path().join("bin/shdn"),
+        "printf '%s\\n' \"$@\" > \"$TEST_ROOT/args\"",
+    );
+    let output = create_command(root.path(), "openrouter", "asteroids")
+        .args(["--model", "example-model"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(
+        fs::read_to_string(root.path().join("args"))
+            .unwrap()
+            .contains("--model\nexample-model\n")
+    );
+}
+
+#[test]
+fn reject_task_paths_outside_tasks_directory() {
+    let root = create_fixture();
+    std::os::unix::fs::symlink(root.path(), root.path().join("benchmark/tasks/outside")).unwrap();
+    for name in ["../asteroids", "/tmp", "outside"] {
+        let output = create_command(root.path(), "llama", name).output().unwrap();
+        assert!(!output.status.success(), "accepted {name}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unknown benchmark"));
+    }
+}
+
+#[test]
 fn show_results_when_shodan_fails() {
     let root = create_fixture();
     write_script(

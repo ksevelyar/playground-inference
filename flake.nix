@@ -27,7 +27,7 @@
       llama-cpp-rocm = pkgs.llama-cpp-rocm;
     };
     stable-diffusion = import ./stable-diffusion.nix { inherit pkgs utils; };
-    radiance = pkgs.callPackage ./radiance/package.nix {};
+    # radiance = pkgs.callPackage ./radiance/package.nix {};
     benchmark = pkgs.rustPlatform.buildRustPackage {
       pname = "benchmark";
       version = "0.1.0";
@@ -36,18 +36,18 @@
       TEST_SHELL = pkgs.runtimeShell;
     };
   in {
-    packages.${system} = { inherit radiance benchmark; };
+    packages.${system} = { inherit benchmark; };
 
     devShells.${system}.default = pkgs.mkShell {
       packages = llama.commands ++ stable-diffusion.commands ++ [
-        radiance
-        (pkgs.writeShellApplication {
-          name = "radiance-server";
-          runtimeInputs = [ radiance ];
-          text = ''
-            exec radiance --config ./radiance/models.yaml "$@"
-          '';
-        })
+        # radiance
+        # (pkgs.writeShellApplication {
+        #   name = "radiance-server";
+        #   runtimeInputs = [ radiance ];
+        #   text = ''
+        #     exec radiance --config ./radiance/models.yaml "$@"
+        #   '';
+        # })
         shodan.packages.${system}.default
         benchmark
       ];

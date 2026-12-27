@@ -16,6 +16,14 @@ models:
     placement: expert_tiered
     host-pool-mib: 4096
 
+  inkling2-vision:
+    model: ./radiance/models/inkling2-vision.rad
+    max-model-len: 65536
+    kv-cache-dtype: i8
+    placement: expert_tiered
+    host-pool-mib: 4096
+    mm-max-patches: 16384
+
   qwen4-code:
     model: ./radiance/models/qwen4-code.rad
     max-model-len: 131072

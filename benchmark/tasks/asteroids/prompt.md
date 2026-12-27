@@ -1,9 +1,7 @@
 # Asteroids in Bevy/WASM
-
-Implement a playable Asteroids game in the provided Bevy starter project. Build on the existing project and its provided WASM build setup; do not add dependencies.
+Implement a playable Asteroids game in the provided Bevy starter project. Build on the existing project and its provided WASM build setup.
 
 ## Game requirements
-
 - The player ship rotates and thrusts, and wraps around screen edges.
 - Bullets fire in the direction the ship is facing and wrap around once.
 - Asteroids have large, medium and small sizes. When hit, a large or medium asteroid splits into two fragments of the next smaller size. Large asteroids spawn at screen edges.
@@ -12,5 +10,4 @@ Implement a playable Asteroids game in the provided Bevy starter project. Build 
 - Provide keyboard controls and display or document them so the game can be played.
 
 ## Deliverable
-
 Leave the complete game source in the project workspace. Use the provided build instructions to build the game for WASM and verify that it runs in a browser if the environment permits. In your final report, describe the controls, the checks you ran, and any unmet requirements or obstacles.

@@ -1,27 +1,15 @@
 # Playground Inference
 
 ## Text Generation
-[llama.cpp](https://github.com/ggml-org/llama.cpp) server tuned for agentic flow on AMD Radeon RX 9060 XT 16GB
-
 ### Run Server
 ```
-nix develop
-
 rocm-server
 ```
-
-Connect pi or another agent at `http://127.0.0.1:8080/v1`.
-
-For Radiance, put `.rad` models at the paths in `radiance/models.yaml`, then run:
-
 ```
 radiance-server
 ```
 
-Radiance listens on `http://127.0.0.1:8000/v1`.
-
 ### Run a Benchmark
-
 Configure a provider and its default model in Shodan, then run:
 
 ```

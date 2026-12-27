@@ -15,6 +15,8 @@ use tokio::time::{Instant, sleep, timeout};
 struct Arguments {
     provider: String,
     benchmark: String,
+    #[arg(long)]
+    model: Option<String>,
 }
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -68,10 +70,7 @@ fn find_repository_root() -> Result<PathBuf> {
     let current = std::env::current_dir()?;
     current
         .ancestors()
-        .find(|path| {
-            path.join("flake.nix").is_file()
-                && path.join("benchmark/tasks/asteroids/prompt.md").is_file()
-        })
+        .find(|path| path.join("flake.nix").is_file() && path.join("benchmark/tasks").is_dir())
         .map(Path::to_path_buf)
         .ok_or_else(|| "run benchmark from the repository or one of its subdirectories".into())
 }
@@ -132,11 +131,19 @@ async fn wait_for_server(server: &mut Process, address: SocketAddr) -> Result<()
 }
 
 async fn run_benchmark(arguments: Arguments) -> Result<()> {
-    if arguments.benchmark != "asteroids" {
+    let root = find_repository_root()?;
+    let tasks = root.join("benchmark/tasks").canonicalize()?;
+    let name = Path::new(&arguments.benchmark);
+    let mut components = name.components();
+    if !matches!(components.next(), Some(std::path::Component::Normal(_)))
+        || components.next().is_some()
+    {
         return Err(format!("unknown benchmark: {}", arguments.benchmark).into());
     }
-    let root = find_repository_root()?;
-    let starter = root.join("benchmark/tasks/asteroids");
+    let starter = tasks.join(name);
+    if !starter.is_dir() || starter.canonicalize()?.parent() != Some(tasks.as_path()) {
+        return Err(format!("unknown benchmark: {}", arguments.benchmark).into());
+    }
     let prompt = fs::read_to_string(starter.join("prompt.md"))?;
     let workspace = tempfile::tempdir()?;
     copy_starter(&starter, workspace.path(), true)?;
@@ -179,6 +186,9 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
         &prompt,
         "--benchmark",
     ]);
+    if let Some(model) = &arguments.model {
+        command.args(["--model", model]);
+    }
     let mut shodan = Process::start(&mut command)?;
     let status = shodan.child.wait().await?;
     shodan.stop().await?;

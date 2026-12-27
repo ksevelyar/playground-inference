@@ -2,7 +2,8 @@
 
 ## Requirements
 
-* User can run `benchmark <provider> <benchmark-name>`.
+* User can run `benchmark <provider> <benchmark-name>` for a task directory in `benchmark/tasks/`.
+* User can select a configured model with `--model <model>`; otherwise the provider's default is used.
 * User can benchmark the Asteroids starter in `benchmark/tasks/asteroids/`.
 * Each run uses a temporary copy of the starter and leaves the original unchanged.
 * The benchmark uses Shodan with a blank system prompt and the benchmark prompt.
@@ -12,6 +13,18 @@
   and shuts it down afterward, including when the run fails or is interrupted.
 * User sees an error if the benchmark cannot be run.
 * The legacy `benchmark-prompt` and Blender `benchmark` commands are removed.
+
+## Commands
+
+Run from the repository after configuring Shodan and entering `nix develop`:
+
+```sh
+benchmark llama asteroids-plan
+benchmark llama asteroids --model muse-glimmer-1.5-code
+benchmark radiance asteroids
+```
+
+Run comparisons sequentially and inspect each result before starting the next run. The runner prints Shodan's JSON result to standard output, sends provider logs to standard error, and removes the temporary workspace, including generated files, after the run. Selecting a model does not enable MCP or vision tools.
 
 ## User scenarios
 
