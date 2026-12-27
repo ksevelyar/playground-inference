@@ -130,6 +130,31 @@ async fn wait_for_server(server: &mut Process, address: SocketAddr) -> Result<()
     }
 }
 
+fn print_report(output: &[u8]) -> Result<()> {
+    let report: serde_json::Value = serde_json::from_slice(output)?;
+    let fields = report
+        .as_object()
+        .ok_or("Shodan result is not a JSON object")?;
+    for (name, value) in fields
+        .iter()
+        .filter(|(name, _)| *name != "final_message")
+        .chain(fields.get_key_value("final_message"))
+    {
+        match value {
+            serde_json::Value::String(text) => println!("{name}: {text}"),
+            serde_json::Value::Number(rate) if name == "output_tokens_per_second" => {
+                if let Some(rate) = rate.as_f64() {
+                    println!("{name}: {rate:.1}");
+                } else {
+                    println!("{name}: {rate}");
+                }
+            }
+            _ => println!("{name}: {value}"),
+        }
+    }
+    Ok(())
+}
+
 async fn run_benchmark(arguments: Arguments) -> Result<()> {
     let root = find_repository_root()?;
     let tasks = root.join("benchmark/tasks").canonicalize()?;
@@ -145,8 +170,14 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
         return Err(format!("unknown benchmark: {}", arguments.benchmark).into());
     }
     let prompt = fs::read_to_string(starter.join("prompt.md"))?;
-    let workspace = tempfile::tempdir()?;
-    copy_starter(&starter, workspace.path(), true)?;
+    let run_directory = tempfile::tempdir()?.keep().canonicalize()?;
+    let workspace = run_directory.join("workspace");
+    let log_path = run_directory.join("run.log");
+    fs::create_dir(&workspace)?;
+    eprintln!("workspace: {}", workspace.display());
+    let log = fs::File::create(&log_path)?;
+    eprintln!("log: {}", log_path.display());
+    copy_starter(&starter, &workspace, true)?;
 
     let local = match arguments.provider.as_str() {
         "llama" => Some(("rocm-server", "127.0.0.1:8080")),
@@ -165,8 +196,8 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
         let mut command = Command::new(command);
         command
             .current_dir(&root)
-            .stdout(Stdio::from(io::stderr()))
-            .stderr(Stdio::inherit());
+            .stdout(Stdio::from(log.try_clone()?))
+            .stderr(Stdio::from(log.try_clone()?));
         let mut server = Process::start(&mut command)?;
         wait_for_server(&mut server, address).await?;
         Some(server)
@@ -175,27 +206,43 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
     };
 
     let mut command = Command::new("shdn");
-    command.current_dir(workspace.path()).args([
-        "--provider",
-        &arguments.provider,
-        "--system-prompt",
-        "blank",
-        "--tools",
-        "bash,read,ls,write,edit",
-        "--prompt",
-        &prompt,
-        "--benchmark",
-    ]);
+    command
+        .current_dir(&workspace)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::from(log))
+        .args([
+            "--provider",
+            &arguments.provider,
+            "--system-prompt",
+            "blank",
+            "--tools",
+            "bash,read,ls,write,edit",
+            "--prompt",
+            &prompt,
+            "--benchmark",
+        ]);
     if let Some(model) = &arguments.model {
         command.args(["--model", model]);
     }
     let mut shodan = Process::start(&mut command)?;
+    let mut output = Vec::new();
+    shodan
+        .child
+        .stdout
+        .take()
+        .ok_or("Shodan stdout unavailable")?
+        .read_to_end(&mut output)
+        .await?;
     let status = shodan.child.wait().await?;
     shodan.stop().await?;
     if let Some(server) = &mut server {
         server.stop().await?;
     }
-    workspace.close()?;
+    if !output.is_empty() {
+        print_report(&output)?;
+    } else if status.success() {
+        return Err("Shodan returned no benchmark result".into());
+    }
     if !status.success() {
         return Err(format!("Shodan failed: {status}").into());
     }

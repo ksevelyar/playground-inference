@@ -39,6 +39,7 @@ fn create_command(root: &Path, provider: &str, benchmark: &str) -> Command {
         .current_dir(root)
         .args([provider, benchmark])
         .env("PATH", root.join("bin"))
+        .env("TMPDIR", root)
         .env("TEST_ROOT", root);
     command
 }
@@ -53,7 +54,8 @@ pwd > "$TEST_ROOT/workspace"
 printf '%s\n' "$@" > "$TEST_ROOT/args"
 [ -f src/main.rs ] && [ ! -e target ] && [ ! -e dist ] || exit 3
 printf changed > src/main.rs
-printf '{"status":"completed"}\n'
+printf 'diagnostic\n' >&2
+printf '{"status":"completed","output_tokens_per_second":35.8029,"final_message":"hello\\nworld"}\n'
 "#,
     );
     let output = create_command(root.path(), "openrouter", "asteroids")
@@ -64,7 +66,17 @@ printf '{"status":"completed"}\n'
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout, b"{\"status\":\"completed\"}\n");
+    assert_eq!(
+        output.stdout,
+        b"output_tokens_per_second: 35.8\nstatus: completed\nfinal_message: hello\nworld\n"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("diagnostic"));
+    let log = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("log: "))
+        .unwrap();
+    assert_eq!(fs::read_to_string(log).unwrap(), "diagnostic\n");
     assert_eq!(
         fs::read_to_string(root.path().join("args")).unwrap(),
         "--provider\nopenrouter\n--system-prompt\nblank\n--tools\nbash,read,ls,write,edit\n--prompt\nImplement asteroids\n--benchmark\n"
@@ -74,7 +86,11 @@ printf '{"status":"completed"}\n'
         "starter"
     );
     let workspace = fs::read_to_string(root.path().join("workspace")).unwrap();
-    assert!(!Path::new(workspace.trim()).exists());
+    assert_eq!(
+        fs::read_to_string(Path::new(workspace.trim()).join("src/main.rs")).unwrap(),
+        "changed"
+    );
+    fs::remove_dir_all(Path::new(workspace.trim()).parent().unwrap()).unwrap();
 }
 
 #[test]
@@ -90,6 +106,7 @@ fn run_any_task_from_tasks_directory() {
 printf '%s\n' "$@" > "$TEST_ROOT/args"
 [ -f reference.bin ] && [ ! -e src/main.rs ] || exit 3
 printf changed > reference.bin
+printf '{"status":"completed"}\n'
 "#,
     );
     let output = create_command(root.path(), "openrouter", "asteroids-plan")
@@ -113,7 +130,7 @@ fn pass_selected_model_to_shodan() {
     let root = create_fixture();
     write_script(
         &root.path().join("bin/shdn"),
-        "printf '%s\\n' \"$@\" > \"$TEST_ROOT/args\"",
+        "printf '%s\\n' \"$@\" > \"$TEST_ROOT/args\"; printf '{\"status\":\"completed\"}\\n'",
     );
     let output = create_command(root.path(), "openrouter", "asteroids")
         .args(["--model", "example-model"])
@@ -149,7 +166,18 @@ fn show_results_when_shodan_fails() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert_eq!(output.stdout, b"{\"status\":\"failed\"}\n");
+    assert_eq!(output.stdout, b"status: failed\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let workspace = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("workspace: "))
+        .unwrap();
+    let log = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("log: "))
+        .unwrap();
+    assert!(Path::new(workspace).is_dir());
+    assert!(Path::new(log).is_file());
 }
 
 #[test]
@@ -199,7 +227,14 @@ fn manage_local_provider_lifecycle() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout, b"{\"status\":\"completed\"}\n");
+    assert_eq!(output.stdout, b"status: completed\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let log = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("log: "))
+        .unwrap();
+    assert!(fs::read_to_string(log).unwrap().contains("running 1 test"));
+    assert!(!stderr.contains("running 1 test"));
     assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
 
     write_script(&root.path().join("bin/shdn"), "exit 2");
@@ -214,7 +249,18 @@ fn manage_local_provider_lifecycle() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unavailable"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unavailable"));
+    let workspace = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("workspace: "))
+        .unwrap();
+    let log = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("log: "))
+        .unwrap();
+    assert!(Path::new(workspace).is_dir());
+    assert!(Path::new(log).is_file());
     drop(occupied);
 
     interrupt_run_and_check_workspace(root.path(), "llama");
@@ -222,7 +268,7 @@ fn manage_local_provider_lifecycle() {
 }
 
 #[test]
-fn clean_workspace_when_cloud_run_is_interrupted() {
+fn preserve_workspace_when_cloud_run_is_interrupted() {
     let root = create_fixture();
     interrupt_run_and_check_workspace(root.path(), "openrouter");
 }
@@ -245,5 +291,6 @@ fn interrupt_run_and_check_workspace(root: &Path, provider: &str) {
     let workspace = fs::read_to_string(root.join("workspace")).unwrap();
     unsafe { libc::kill(i32::try_from(child.id()).unwrap(), libc::SIGINT) };
     assert!(!child.wait().unwrap().success());
-    assert!(!Path::new(workspace.trim()).exists());
+    assert!(Path::new(workspace.trim()).exists());
+    fs::remove_dir_all(Path::new(workspace.trim()).parent().unwrap()).unwrap();
 }
