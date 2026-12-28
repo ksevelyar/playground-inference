@@ -10,4 +10,4 @@ Implement a playable Asteroids game in the provided Bevy starter project. Build 
 - Provide keyboard controls and display or document them so the game can be played.
 
 ## Deliverable
-Leave the complete game source in the project workspace. Use the provided build instructions to build the game for WASM and verify that it runs in a browser if the environment permits. In your final report, describe the controls, the checks you ran, and any unmet requirements or obstacles.
+Leave the complete game source in the project workspace. Use the provided build instructions to build the game for WASM. Before reporting the job done, run the game in a browser and visually inspect it at both 16:10 landscape and 3:4 portrait viewport aspect ratios. Check that the game and its UI are visible, readable, and not clipped or distorted at both sizes, and fix any issues found. In your final report, describe the controls, the checks you ran at each aspect ratio, and any unmet requirements or obstacles. If visual inspection is not possible, say so explicitly rather than claiming it was completed.

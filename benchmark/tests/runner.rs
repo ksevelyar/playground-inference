@@ -27,19 +27,30 @@ fn create_fixture() -> TempDir {
     fs::create_dir_all(starter.join("target")).unwrap();
     fs::create_dir_all(starter.join("dist")).unwrap();
     fs::create_dir_all(root.path().join("bin")).unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|path| path.join("git"))
+        .find(|path| path.is_file())
+        .expect("git is required for benchmark tests");
+    std::os::unix::fs::symlink(git, root.path().join("bin/git")).unwrap();
+    fs::write(
+        root.path().join(".gitconfig"),
+        "[user]\nname = Test\nemail = test@localhost\n",
+    )
+    .unwrap();
     fs::write(root.path().join("flake.nix"), "{}").unwrap();
     fs::write(starter.join("prompt.md"), "Implement asteroids").unwrap();
     fs::write(starter.join("src/main.rs"), "starter").unwrap();
     root
 }
 
-fn create_command(root: &Path, provider: &str, benchmark: &str) -> Command {
+fn create_command(root: &Path, provider: &str, benchmark: &str, model: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_benchmark"));
     command
         .current_dir(root)
-        .args([provider, benchmark])
+        .args([provider, benchmark, "--model", model])
         .env("PATH", root.join("bin"))
         .env("TMPDIR", root)
+        .env("HOME", root)
         .env("TEST_ROOT", root);
     command
 }
@@ -58,7 +69,7 @@ printf 'diagnostic\n' >&2
 printf '{"status":"completed","output_tokens_per_second":35.8029,"final_message":"hello\\nworld"}\n'
 "#,
     );
-    let output = create_command(root.path(), "openrouter", "asteroids")
+    let output = create_command(root.path(), "openrouter", "asteroids", "test-model")
         .output()
         .unwrap();
     assert!(
@@ -79,18 +90,36 @@ printf '{"status":"completed","output_tokens_per_second":35.8029,"final_message"
     assert_eq!(fs::read_to_string(log).unwrap(), "diagnostic\n");
     assert_eq!(
         fs::read_to_string(root.path().join("args")).unwrap(),
-        "--provider\nopenrouter\n--system-prompt\nblank\n--tools\nbash,read,ls,write,edit\n--prompt\nImplement asteroids\n--benchmark\n"
+        "--provider\nopenrouter\n--system-prompt\nblank\n--tools\nedit,bash,ls,read,grep,find,write,fetch\n--prompt\nImplement asteroids\n--benchmark\n--model\ntest-model\n"
     );
     assert_eq!(
         fs::read_to_string(root.path().join("benchmark/tasks/asteroids/src/main.rs")).unwrap(),
         "starter"
     );
     let workspace = fs::read_to_string(root.path().join("workspace")).unwrap();
+    let workspace = Path::new(workspace.trim());
     assert_eq!(
-        fs::read_to_string(Path::new(workspace.trim()).join("src/main.rs")).unwrap(),
+        fs::read_to_string(workspace.join("src/main.rs")).unwrap(),
         "changed"
     );
-    fs::remove_dir_all(Path::new(workspace.trim()).parent().unwrap()).unwrap();
+    let git = root.path().join("bin/git");
+    let baseline = Command::new(&git)
+        .current_dir(workspace)
+        .args(["show", "HEAD:src/main.rs"])
+        .output()
+        .unwrap();
+    assert!(baseline.status.success());
+    assert_eq!(baseline.stdout, b"starter");
+    let diff = Command::new(&git)
+        .current_dir(workspace)
+        .args(["diff", "--", "src/main.rs"])
+        .output()
+        .unwrap();
+    assert!(diff.status.success());
+    let diff = String::from_utf8(diff.stdout).unwrap();
+    assert!(diff.contains("-starter"));
+    assert!(diff.contains("+changed"));
+    fs::remove_dir_all(workspace.parent().unwrap()).unwrap();
 }
 
 #[test]
@@ -109,7 +138,7 @@ printf changed > reference.bin
 printf '{"status":"completed"}\n'
 "#,
     );
-    let output = create_command(root.path(), "openrouter", "asteroids-plan")
+    let output = create_command(root.path(), "openrouter", "asteroids-plan", "test-model")
         .output()
         .unwrap();
     assert!(
@@ -132,8 +161,7 @@ fn pass_selected_model_to_shodan() {
         &root.path().join("bin/shdn"),
         "printf '%s\\n' \"$@\" > \"$TEST_ROOT/args\"; printf '{\"status\":\"completed\"}\\n'",
     );
-    let output = create_command(root.path(), "openrouter", "asteroids")
-        .args(["--model", "example-model"])
+    let output = create_command(root.path(), "openrouter", "asteroids", "example-model")
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -149,7 +177,9 @@ fn reject_task_paths_outside_tasks_directory() {
     let root = create_fixture();
     std::os::unix::fs::symlink(root.path(), root.path().join("benchmark/tasks/outside")).unwrap();
     for name in ["../asteroids", "/tmp", "outside"] {
-        let output = create_command(root.path(), "llama", name).output().unwrap();
+        let output = create_command(root.path(), "llama", name, "test-model")
+            .output()
+            .unwrap();
         assert!(!output.status.success(), "accepted {name}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("unknown benchmark"));
     }
@@ -162,7 +192,7 @@ fn show_results_when_shodan_fails() {
         &root.path().join("bin/shdn"),
         "printf '{\"status\":\"failed\"}\\n'; exit 2",
     );
-    let output = create_command(root.path(), "openrouter", "asteroids")
+    let output = create_command(root.path(), "openrouter", "asteroids", "test-model")
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -181,9 +211,21 @@ fn show_results_when_shodan_fails() {
 }
 
 #[test]
+fn require_model() {
+    let root = create_fixture();
+    let output = Command::new(env!("CARGO_BIN_EXE_benchmark"))
+        .current_dir(root.path())
+        .args(["llama", "asteroids"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--model"));
+}
+
+#[test]
 fn reject_unknown_benchmark_before_starting_provider() {
     let root = create_fixture();
-    let output = create_command(root.path(), "llama", "unknown")
+    let output = create_command(root.path(), "llama", "unknown", "test-model")
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -199,7 +241,14 @@ fn serve_fake_provider() {
     for stream in listener.incoming() {
         let mut stream = stream.unwrap();
         let mut request = [0; 1024];
-        let _ = stream.read(&mut request);
+        let size = stream.read(&mut request).unwrap();
+        if request.starts_with(b"GET /props?") {
+            fs::write(
+                Path::new(&std::env::var("TEST_ROOT").unwrap()).join("model-request"),
+                &request[..size],
+            )
+            .unwrap();
+        }
         let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
     }
 }
@@ -217,9 +266,9 @@ fn manage_local_provider_lifecycle() {
     );
     write_script(
         &root.path().join("bin/shdn"),
-        "printf '{\"status\":\"completed\"}\\n'",
+        "[ -f \"$TEST_ROOT/model-request\" ] || exit 4; printf '{\"status\":\"completed\"}\\n'",
     );
-    let output = create_command(root.path(), "llama", "asteroids")
+    let output = create_command(root.path(), "llama", "asteroids", "test-model")
         .output()
         .unwrap();
     assert!(
@@ -228,6 +277,11 @@ fn manage_local_provider_lifecycle() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.stdout, b"status: completed\n");
+    assert!(
+        fs::read_to_string(root.path().join("model-request"))
+            .unwrap()
+            .contains("model=%74%65%73%74%2D%6D%6F%64%65%6C&autoload=true")
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     let log = stderr
         .lines()
@@ -237,15 +291,25 @@ fn manage_local_provider_lifecycle() {
     assert!(!stderr.contains("running 1 test"));
     assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
 
+    let output = create_command(root.path(), "llama", "asteroids", "other/model")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(
+        fs::read_to_string(root.path().join("model-request"))
+            .unwrap()
+            .contains("model=%6F%74%68%65%72%2F%6D%6F%64%65%6C&autoload=true")
+    );
+
     write_script(&root.path().join("bin/shdn"), "exit 2");
-    let output = create_command(root.path(), "llama", "asteroids")
+    let output = create_command(root.path(), "llama", "asteroids", "test-model")
         .output()
         .unwrap();
     assert!(!output.status.success());
     assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
 
     let occupied = TcpListener::bind("127.0.0.1:8080").unwrap();
-    let output = create_command(root.path(), "llama", "asteroids")
+    let output = create_command(root.path(), "llama", "asteroids", "test-model")
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -278,7 +342,7 @@ fn interrupt_run_and_check_workspace(root: &Path, provider: &str) {
         &root.join("bin/shdn"),
         "pwd > \"$TEST_ROOT/workspace\"; while :; do :; done",
     );
-    let mut child = create_command(root, provider, "asteroids")
+    let mut child = create_command(root, provider, "asteroids", "test-model")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

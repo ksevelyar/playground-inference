@@ -2,8 +2,7 @@
 
 ## Requirements
 
-* User can run `benchmark <provider> <benchmark-name>` for a task directory in `benchmark/tasks/`.
-* User can select a configured model with `--model <model>`; otherwise the provider's default is used.
+* User can run `benchmark <provider> <benchmark-name> --model <model>` for a task directory in `benchmark/tasks/`.
 * User can benchmark the Asteroids starter in `benchmark/tasks/asteroids/`.
 * Each run uses a separate copy of the starter, leaves the original unchanged, and preserves the workspace for inspection.
 * User sees the workspace and diagnostic log paths, including on failure or interruption.
@@ -20,19 +19,19 @@
 Run from the repository after configuring Shodan and entering `nix develop`:
 
 ```sh
-benchmark llama asteroids-plan
-benchmark llama asteroids --model muse-glimmer-1.5-code
-benchmark radiance asteroids
+benchmark llama asteroids-plan --model muse-glimmer-1.5
+benchmark llama asteroids --model muse-glimmer-1.5
+benchmark radiance asteroids --model inkling2-code
 ```
 
-Run comparisons sequentially and inspect each result before starting the next run. The runner prints Shodan's result as formatted fields to standard output and prints the workspace and log paths to standard error. Provider output and Shodan diagnostics go to the log, not the terminal; use `tail -f <log-path>` to observe them. The log is not a full provider interaction recording. The workspace and log are retained even on failure or interruption; remove their parent directory when no longer needed. Selecting a model does not enable MCP or vision tools.
+Run comparisons sequentially and inspect each result before starting the next run. The runner prints Shodan's result as formatted fields to standard output and prints the workspace and log paths to standard error. Each workspace is a Git repository with an initial starter commit, so `git diff` shows changes to tracked starter files.
 
 ## User scenarios
 
 ### 1. User benchmarks Asteroids with Radiance
 
 * Radiance and a model are configured.
-* User runs `benchmark radiance asteroids`.
+* User runs `benchmark radiance asteroids --model inkling2-code`.
 * Radiance starts and Shodan receives the Asteroids prompt in a temporary
   copy of the starter, with a blank system prompt.
 * User sees the final response and benchmark measurements.
@@ -41,7 +40,7 @@ Run comparisons sequentially and inspect each result before starting the next ru
 ### 2. User benchmarks Asteroids with llama
 
 * llama and a model are configured.
-* User runs `benchmark llama asteroids`.
+* User runs `benchmark llama asteroids --model muse-glimmer-1.5`.
 * llama starts and Shodan receives the Asteroids prompt in a temporary copy
   of the starter.
 * User sees the final response and benchmark measurements.
@@ -50,7 +49,7 @@ Run comparisons sequentially and inspect each result before starting the next ru
 ### 3. User benchmarks Asteroids with a cloud provider
 
 * OpenRouter and a model are configured, and the API key is available.
-* User runs `benchmark openrouter asteroids`.
+* User runs `benchmark openrouter asteroids --model <model>`.
 * Shodan sends the Asteroids prompt to OpenRouter from a temporary copy of
   the starter.
 * User sees the final response and benchmark measurements.
