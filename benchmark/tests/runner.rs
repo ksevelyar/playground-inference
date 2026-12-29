@@ -78,10 +78,10 @@ printf '{"status":"completed","duration":306.9,"provider_duration":59.9,"output_
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        output.stdout,
-        b"duration: 5m 6s\noutput_tokens_per_second: 35.8\nprovider_duration: 59s\nstatus: completed\nfinal_message: hello\nworld\n"
-    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("duration: 5m 6s\noutput_tokens_per_second: 35.8\nprovider_duration: 59s\nstatus: completed\nfinal_message: hello\nworld\n"));
+    assert!(stdout.contains("peak_ram_used: "));
+    assert!(stdout.contains("peak_vram_used: "));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("diagnostic"));
     let log = stderr
@@ -141,7 +141,11 @@ fn use_configured_benchmark_root_and_format_duration_boundary() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout, b"duration: 60s\nprovider_duration: 1m 1s\n");
+    assert!(
+        output
+            .stdout
+            .starts_with(b"duration: 60s\nprovider_duration: 1m 1s\n")
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     let workspace = stderr
         .lines()
@@ -239,7 +243,10 @@ fn show_results_when_shodan_fails() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert_eq!(output.stdout, b"status: failed\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("status: failed\n"));
+    assert!(stdout.contains("peak_ram_used: "));
+    assert!(stdout.contains("peak_vram_used: "));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let workspace = stderr
         .lines()
@@ -321,13 +328,40 @@ fn manage_local_provider_lifecycle() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout, b"status: completed\n");
+    assert!(output.stdout.starts_with(b"status: completed\n"));
     assert!(
         fs::read_to_string(root.path().join("model-request"))
             .unwrap()
             .contains("model=%74%65%73%74%2D%6D%6F%64%65%6C&autoload=true")
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
+    let workspace = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("workspace: "))
+        .unwrap();
+    let settings: serde_json::Value = serde_json::from_slice(
+        &fs::read(
+            Path::new(workspace)
+                .parent()
+                .unwrap()
+                .join("shodan/settings.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(settings["default_provider"], "llama");
+    assert_eq!(
+        settings["providers"]["llama"]["address"],
+        "http://127.0.0.1:8080"
+    );
+    assert_eq!(
+        settings["providers"]["llama"]["models"][0]["name"],
+        "test-model"
+    );
+    assert_eq!(
+        settings["providers"]["llama"]["models"][0]["thinking_level"],
+        "high"
+    );
     let log = stderr
         .lines()
         .find_map(|line| line.strip_prefix("log: "))
@@ -414,6 +448,10 @@ fn run_strata_with_isolated_shodan_configuration() {
         settings["providers"]["strata"]["default_model"],
         "muse-glimmer-1.5"
     );
+    assert_eq!(
+        settings["providers"]["strata"]["models"][0]["thinking_level"],
+        "high"
+    );
     assert!(settings["providers"].get("llama").is_none());
     assert_eq!(args.next(), Some("--provider"));
     assert_eq!(args.next(), Some("strata"));
@@ -431,8 +469,8 @@ fn interrupt_run_and_check_workspace(root: &Path, provider: &str) {
         &root.join("bin/shdn"),
         "pwd > \"$TEST_ROOT/workspace\"; while :; do :; done",
     );
-    let mut child = create_command(root, provider, "asteroids", "test-model")
-        .stdout(Stdio::null())
+    let child = create_command(root, provider, "asteroids", "test-model")
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
@@ -443,7 +481,11 @@ fn interrupt_run_and_check_workspace(root: &Path, provider: &str) {
     }
     let workspace = fs::read_to_string(root.join("workspace")).unwrap();
     unsafe { libc::kill(i32::try_from(child.id()).unwrap(), libc::SIGINT) };
-    assert!(!child.wait().unwrap().success());
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("peak_ram_used: "));
+    assert!(stdout.contains("peak_vram_used: "));
     assert!(Path::new(workspace.trim()).exists());
     fs::remove_dir_all(Path::new(workspace.trim()).parent().unwrap()).unwrap();
 }

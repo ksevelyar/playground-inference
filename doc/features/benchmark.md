@@ -10,6 +10,7 @@
 * User sees the workspace and diagnostic log paths, including on failure or interruption.
 * The benchmark uses Shodan with a blank system prompt and the benchmark prompt.
 * User sees Shodan's benchmark results, including the final response and measurements.
+* User sees sampled peak host RAM usage and peak VRAM usage on the AMD GPU with the most VRAM, including on failure or interruption.
 * User can select `radiance`, `llama`, `strata`, or a configured cloud provider.
 * For `radiance`, `llama`, and `strata`, the runner starts the provider before the benchmark
   and shuts it down afterward, including when the run fails or is interrupted.
@@ -26,13 +27,15 @@ benchmark strata asteroids --model muse-glimmer-1.5
 benchmark radiance asteroids --model inkling2-code
 ```
 
-Configure the Shodan addresses for llama and Radiance as `http://127.0.0.1:8080` and `http://127.0.0.1:8000`, respectively. Cloud providers use the existing Shodan configuration.
+Llama and Strata use isolated Shodan configurations with high thinking effort. Configure the Shodan address for Radiance as `http://127.0.0.1:8000`. Cloud providers use the existing Shodan configuration.
 
 Strata uses the local ISTA IQ3_S model at `text/models/muse-glimmer-1.5-30b/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf`, the Nix-built `gfx1200` HIP engine, a 131,072-token context and q4_0 global KV cache. It serves on `127.0.0.1:18080` with CPU vision and the local DFlash-2 drafter (up to 8 draft tokens, with automatic suffix lookahead). The benchmark uses Shodan's Strata provider and a separate configuration in the run directory, leaving existing Shodan settings unchanged. The model name is `muse-glimmer-1.5`.
 
 Run `strata-server` from the repository to start the same server configuration independently. Both commands use a generated profile rather than `strata launch`, which downloads its own engine. A direct server run stores its generated tokenizer and profile in `log/strata`; a benchmark stores them in the run directory.
 
 Run comparisons sequentially and inspect each result before starting the next run. Set `BENCHMARK_ROOT` to change the directory containing retained runs, for example `export BENCHMARK_ROOT="$HOME/benchmarks"`. The runner prints Shodan's result as formatted fields to standard output and prints the workspace and log paths to standard error. Each workspace is a Git repository with an initial starter commit, so `git diff` shows changes to tracked starter files.
+
+Memory usage is sampled once per second from before provider startup until shutdown. RAM usage is `MemTotal - MemAvailable`; VRAM usage is device-wide and includes other processes. The GPU is identified by PCI address and chosen by largest AMD VRAM capacity, which may not be the provider's GPU on a multi-GPU machine. These are host-wide measurements, not remote-provider memory; brief peaks may be missed. Unavailable counters are reported as unavailable.
 
 ## User scenarios
 

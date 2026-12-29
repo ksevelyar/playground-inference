@@ -19,11 +19,15 @@
         packages = with pkgs; [
           (rust-bin.stable.latest.minimal.override {
             targets = [ "wasm32-unknown-unknown" ];
-            extensions = [ "rustfmt" ];
+            extensions = [ "rustfmt" "clippy" "rust-analyzer" ];
           })
           trunk
           wasm-bindgen-cli
           binaryen
+          pkg-config
+          wayland
+          libxkbcommon
+          udev
         ];
       };
     };

@@ -1,6 +1,8 @@
+mod memory;
 mod process;
 mod provider;
 
+use self::memory::MemoryMonitor;
 use self::process::Process;
 use self::provider::{load_llama_model, wait_for_server};
 use clap::Parser;
@@ -189,16 +191,22 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
     let mut server = start_provider(&arguments, &root, &run_directory, &log).await?;
 
     let mut command = Command::new("shdn");
-    if arguments.provider == "strata" {
+    if matches!(arguments.provider.as_str(), "llama" | "strata") {
         let model = &arguments.model;
+        let provider = &arguments.provider;
+        let address = if provider == "llama" {
+            "http://127.0.0.1:8080"
+        } else {
+            "http://127.0.0.1:18080"
+        };
         let state = run_directory.join("shodan");
         fs::create_dir(&state)?;
         let settings = serde_json::json!({
-            "default_provider": "strata",
-            "providers": {"strata": {
-                "address": "http://127.0.0.1:18080",
+            "default_provider": provider,
+            "providers": {provider: {
+                "address": address,
                 "default_model": model,
-                "models": [{"name": model, "thinking_level": "low"}]
+                "models": [{"name": model, "thinking_level": "high"}]
             }}
         });
         fs::write(state.join("settings.json"), serde_json::to_vec(&settings)?)?;
@@ -254,11 +262,13 @@ pub async fn run() {
                 std::process::exit(1);
             }
         };
+    let memory = MemoryMonitor::start();
     let result = tokio::select! {
         result = run_benchmark(arguments) => result,
         _ = tokio::signal::ctrl_c() => Err("interrupted".into()),
         _ = terminate.recv() => Err("terminated".into()),
     };
+    memory.stop().await;
     if let Err(error) = result {
         eprintln!("benchmark: {error}");
         std::process::exit(1);
