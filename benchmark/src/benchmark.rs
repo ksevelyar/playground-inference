@@ -1,5 +1,8 @@
-use crate::process::Process;
-use crate::provider::{load_llama_model, wait_for_server};
+mod process;
+mod provider;
+
+use self::process::Process;
+use self::provider::{load_llama_model, wait_for_server};
 use clap::Parser;
 use std::error::Error;
 use std::fs;
@@ -7,6 +10,7 @@ use std::io;
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
@@ -88,17 +92,60 @@ fn print_report(output: &[u8]) -> Result<()> {
     {
         match value {
             serde_json::Value::String(text) => println!("{name}: {text}"),
-            serde_json::Value::Number(rate) if name == "output_tokens_per_second" => {
-                if let Some(rate) = rate.as_f64() {
-                    println!("{name}: {rate:.1}");
+            serde_json::Value::Number(duration)
+                if name == "duration" || name == "provider_duration" =>
+            {
+                let seconds = duration.as_f64().expect("JSON numbers convert to f64");
+                let seconds = Duration::try_from_secs_f64(seconds.floor())?.as_secs();
+                if seconds > 60 {
+                    println!("{name}: {}m {}s", seconds / 60, seconds % 60);
                 } else {
-                    println!("{name}: {rate}");
+                    println!("{name}: {seconds}s");
                 }
+            }
+            serde_json::Value::Number(rate) if name == "output_tokens_per_second" => {
+                let rate = rate.as_f64().expect("JSON numbers convert to f64");
+                println!("{name}: {rate:.1}");
             }
             _ => println!("{name}: {value}"),
         }
     }
     Ok(())
+}
+
+async fn start_provider(
+    arguments: &Arguments,
+    root: &Path,
+    run_directory: &Path,
+    log: &fs::File,
+) -> Result<Option<Process>> {
+    let (command, address) = match arguments.provider.as_str() {
+        "llama" => ("rocm-server", "127.0.0.1:8080"),
+        "radiance" => ("radiance-server", "127.0.0.1:8000"),
+        "strata" => ("strata-server", "127.0.0.1:18080"),
+        _ => return Ok(None),
+    };
+    let address: SocketAddr = address.parse()?;
+    let listener = TcpListener::bind(address).map_err(|error| {
+        format!(
+            "cannot start {}: {address} is unavailable: {error}",
+            arguments.provider
+        )
+    })?;
+    drop(listener);
+    let mut command = Command::new(command);
+    command
+        .current_dir(root)
+        .env("BENCHMARK_RUN_DIRECTORY", run_directory)
+        .stdout(Stdio::from(log.try_clone()?))
+        .stderr(Stdio::from(log.try_clone()?));
+    let mut server = Process::start(&mut command)?;
+    wait_for_server(&mut server, address).await?;
+    if arguments.provider == "llama" {
+        eprintln!("loading model: {}", arguments.model);
+        load_llama_model(address, &arguments.model).await?;
+    }
+    Ok(Some(server))
 }
 
 async fn run_benchmark(arguments: Arguments) -> Result<()> {
@@ -119,7 +166,17 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
     if arguments.provider == "strata" && arguments.model != "muse-glimmer-1.5" {
         return Err("strata serves only muse-glimmer-1.5".into());
     }
-    let run_directory = tempfile::tempdir()?.keep().canonicalize()?;
+    let benchmark_root = match std::env::var_os("BENCHMARK_ROOT") {
+        Some(root) => PathBuf::from(root),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?)
+            .join("agent-benchmarks"),
+    };
+    fs::create_dir_all(&benchmark_root)?;
+    let run_directory = tempfile::Builder::new()
+        .prefix("benchmark-")
+        .tempdir_in(benchmark_root)?
+        .keep()
+        .canonicalize()?;
     let workspace = run_directory.join("workspace");
     let log_path = run_directory.join("run.log");
     fs::create_dir(&workspace)?;
@@ -129,46 +186,16 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
     copy_starter(&starter, &workspace, true)?;
     initialize_workspace(&workspace).await?;
 
-    let local = match arguments.provider.as_str() {
-        "llama" => Some(("rocm-server", "127.0.0.1:8080")),
-        "radiance" => Some(("radiance-server", "127.0.0.1:8000")),
-        "strata" => Some(("strata-server", "127.0.0.1:18080")),
-        _ => None,
-    };
-    let mut server = if let Some((command, address)) = local {
-        let address: SocketAddr = address.parse()?;
-        let listener = TcpListener::bind(address).map_err(|error| {
-            format!(
-                "cannot start {}: {address} is unavailable: {error}",
-                arguments.provider
-            )
-        })?;
-        drop(listener);
-        let mut command = Command::new(command);
-        command
-            .current_dir(&root)
-            .env("BENCHMARK_RUN_DIRECTORY", &run_directory)
-            .stdout(Stdio::from(log.try_clone()?))
-            .stderr(Stdio::from(log.try_clone()?));
-        let mut server = Process::start(&mut command)?;
-        wait_for_server(&mut server, address).await?;
-        if arguments.provider == "llama" {
-            eprintln!("loading model: {}", arguments.model);
-            load_llama_model(address, &arguments.model).await?;
-        }
-        Some(server)
-    } else {
-        None
-    };
+    let mut server = start_provider(&arguments, &root, &run_directory, &log).await?;
 
     let mut command = Command::new("shdn");
-    let shodan_provider = if arguments.provider == "strata" {
+    if arguments.provider == "strata" {
         let model = &arguments.model;
         let state = run_directory.join("shodan");
         fs::create_dir(&state)?;
         let settings = serde_json::json!({
-            "default_provider": "llama",
-            "providers": {"llama": {
+            "default_provider": "strata",
+            "providers": {"strata": {
                 "address": "http://127.0.0.1:18080",
                 "default_model": model,
                 "models": [{"name": model, "thinking_level": "low"}]
@@ -176,17 +203,14 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
         });
         fs::write(state.join("settings.json"), serde_json::to_vec(&settings)?)?;
         command.arg("--state").arg(state);
-        "llama"
-    } else {
-        &arguments.provider
-    };
+    }
     command
         .current_dir(&workspace)
         .stdout(Stdio::piped())
         .stderr(Stdio::from(log))
         .args([
             "--provider",
-            shodan_provider,
+            &arguments.provider,
             "--system-prompt",
             "blank",
             "--tools",
@@ -203,7 +227,7 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
         .child
         .stdout
         .take()
-        .ok_or("Shodan stdout unavailable")?
+        .expect("Shodan stdout is piped")
         .read_to_end(&mut output)
         .await?;
     let status = shodan.child.wait().await?;
@@ -211,10 +235,8 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
     if let Some(server) = &mut server {
         server.stop().await?;
     }
-    if !output.is_empty() {
+    if status.success() || !output.is_empty() {
         print_report(&output)?;
-    } else if status.success() {
-        return Err("Shodan returned no benchmark result".into());
     }
     if !status.success() {
         return Err(format!("Shodan failed: {status}").into());

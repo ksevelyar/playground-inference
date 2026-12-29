@@ -1,5 +1,6 @@
-use crate::process::Process;
+use super::process::Process;
 use std::error::Error;
+use std::fmt::Write;
 use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -42,7 +43,10 @@ pub async fn wait_for_server(
 }
 
 pub async fn load_llama_model(address: SocketAddr, model: &str) -> Result<(), Box<dyn Error>> {
-    let encoded_model: String = model.bytes().map(|byte| format!("%{byte:02X}")).collect();
+    let mut encoded_model = String::new();
+    for byte in model.bytes() {
+        write!(encoded_model, "%{byte:02X}").expect("writing to a string succeeds");
+    }
     let load = async {
         let mut stream = TcpStream::connect(address).await?;
         let request = format!(

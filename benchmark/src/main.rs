@@ -1,8 +1,6 @@
-mod process;
-mod provider;
-mod runner;
+mod benchmark;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    runner::run().await;
+    benchmark::run().await;
 }

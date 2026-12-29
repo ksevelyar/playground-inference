@@ -51,7 +51,8 @@ fn create_command(root: &Path, provider: &str, benchmark: &str, model: &str) -> 
         .env("PATH", root.join("bin"))
         .env("TMPDIR", root)
         .env("HOME", root)
-        .env("TEST_ROOT", root);
+        .env("TEST_ROOT", root)
+        .env_remove("BENCHMARK_ROOT");
     command
 }
 
@@ -66,7 +67,7 @@ printf '%s\n' "$@" > "$TEST_ROOT/args"
 [ -f src/main.rs ] && [ ! -e target ] && [ ! -e dist ] || exit 3
 printf changed > src/main.rs
 printf 'diagnostic\n' >&2
-printf '{"status":"completed","output_tokens_per_second":35.8029,"final_message":"hello\\nworld"}\n'
+printf '{"status":"completed","duration":306.9,"provider_duration":59.9,"output_tokens_per_second":35.8029,"final_message":"hello\\nworld"}\n'
 "#,
     );
     let output = create_command(root.path(), "openrouter", "asteroids", "test-model")
@@ -79,7 +80,7 @@ printf '{"status":"completed","output_tokens_per_second":35.8029,"final_message"
     );
     assert_eq!(
         output.stdout,
-        b"output_tokens_per_second: 35.8\nstatus: completed\nfinal_message: hello\nworld\n"
+        b"duration: 5m 6s\noutput_tokens_per_second: 35.8\nprovider_duration: 59s\nstatus: completed\nfinal_message: hello\nworld\n"
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("diagnostic"));
@@ -98,6 +99,7 @@ printf '{"status":"completed","output_tokens_per_second":35.8029,"final_message"
     );
     let workspace = fs::read_to_string(root.path().join("workspace")).unwrap();
     let workspace = Path::new(workspace.trim());
+    assert!(workspace.starts_with(root.path().join("agent-benchmarks")));
     assert_eq!(
         fs::read_to_string(workspace.join("src/main.rs")).unwrap(),
         "changed"
@@ -120,6 +122,47 @@ printf '{"status":"completed","output_tokens_per_second":35.8029,"final_message"
     assert!(diff.contains("-starter"));
     assert!(diff.contains("+changed"));
     fs::remove_dir_all(workspace.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn use_configured_benchmark_root_and_format_duration_boundary() {
+    let root = create_fixture();
+    let benchmark_root = root.path().join("custom/nested");
+    write_script(
+        &root.path().join("bin/shdn"),
+        "printf '{\"duration\":60.9999999999,\"provider_duration\":61.5}\\n'",
+    );
+    let output = create_command(root.path(), "openrouter", "asteroids", "test-model")
+        .env("BENCHMARK_ROOT", &benchmark_root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"duration: 60s\nprovider_duration: 1m 1s\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let workspace = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("workspace: "))
+        .unwrap();
+    assert!(Path::new(workspace).starts_with(benchmark_root));
+}
+
+#[test]
+fn reject_invalid_report_durations() {
+    let root = create_fixture();
+    for duration in ["-0.5", "1e30"] {
+        write_script(
+            &root.path().join("bin/shdn"),
+            &format!("printf '{{\"duration\":{duration}}}\\n'"),
+        );
+        let output = create_command(root.path(), "openrouter", "asteroids", "test-model")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "accepted duration {duration}");
+    }
 }
 
 #[test]
@@ -237,7 +280,9 @@ fn serve_fake_provider() {
     if std::env::var_os("BENCHMARK_FAKE_SERVER").is_none() {
         return;
     }
-    let listener = TcpListener::bind("127.0.0.1:8080").unwrap();
+    let address =
+        std::env::var("BENCHMARK_FAKE_ADDRESS").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
+    let listener = TcpListener::bind(address).unwrap();
     for stream in listener.incoming() {
         let mut stream = stream.unwrap();
         let mut request = [0; 1024];
@@ -329,6 +374,50 @@ fn manage_local_provider_lifecycle() {
 
     interrupt_run_and_check_workspace(root.path(), "llama");
     assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
+}
+
+#[test]
+fn run_strata_with_isolated_shodan_configuration() {
+    let root = create_fixture();
+    let test_binary = std::env::current_exe().unwrap();
+    write_script(
+        &root.path().join("bin/strata-server"),
+        &format!(
+            "BENCHMARK_FAKE_SERVER=1 BENCHMARK_FAKE_ADDRESS=127.0.0.1:18080 exec '{}' --exact serve_fake_provider --nocapture",
+            test_binary.display()
+        ),
+    );
+    write_script(
+        &root.path().join("bin/shdn"),
+        "printf '%s\\n' \"$@\" > \"$TEST_ROOT/args\"; printf '{\"status\":\"completed\"}\\n'",
+    );
+    let output = create_command(root.path(), "strata", "asteroids", "muse-glimmer-1.5")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let args = fs::read_to_string(root.path().join("args")).unwrap();
+    let mut args = args.lines();
+    assert_eq!(args.next(), Some("--state"));
+    let state = Path::new(args.next().unwrap());
+    let settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(state.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["default_provider"], "strata");
+    assert_eq!(
+        settings["providers"]["strata"]["address"],
+        "http://127.0.0.1:18080"
+    );
+    assert_eq!(
+        settings["providers"]["strata"]["default_model"],
+        "muse-glimmer-1.5"
+    );
+    assert!(settings["providers"].get("llama").is_none());
+    assert_eq!(args.next(), Some("--provider"));
+    assert_eq!(args.next(), Some("strata"));
+    assert!(TcpListener::bind("127.0.0.1:18080").is_ok());
 }
 
 #[test]
