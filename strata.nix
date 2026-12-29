@@ -44,7 +44,7 @@ let
       profile="$run_directory/strata-profile.json"
       strata-glimmer --export-tokenizer "$model" "$tokenizer"
       jq -n --arg exe "${engine}/bin/strata-glimmer" --arg model "$model" --arg draft "$draft" --arg projector "$projector" --arg tokenizer "$tokenizer" \
-        '{exe: $exe, arch: "muse-glimmer", model_name: "muse-glimmer-1.5", tokenizer: $tokenizer, args: ["--model", $model, "--draft", $draft, "--mmproj", $projector, "--vision-mode", "cpu", "--ctx", "131072", "--kv", "q4_0", "--draft-k", "8"]}' > "$profile"
+        '{exe: $exe, arch: "muse-glimmer", model_name: "muse-glimmer-1.5", tokenizer: $tokenizer, args: ["--model", $model, "--draft", $draft, "--mmproj", $projector, "--vision-mode", "cpu", "--ctx", "200000", "--kv", "q4_0", "--draft-k", "8"]}' > "$profile"
       exec strata serve --profile "$profile" --host 127.0.0.1 --port 18080 --offline
     '';
   };

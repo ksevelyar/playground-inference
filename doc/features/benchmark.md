@@ -29,7 +29,7 @@ benchmark radiance asteroids --model inkling2-code
 
 Llama and Strata use isolated Shodan configurations with high thinking effort. Configure the Shodan address for Radiance as `http://127.0.0.1:8000`. Cloud providers use the existing Shodan configuration.
 
-Strata uses the local ISTA IQ3_S model at `text/models/muse-glimmer-1.5-30b/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf`, the Nix-built `gfx1200` HIP engine, a 131,072-token context and q4_0 global KV cache. It serves on `127.0.0.1:18080` with CPU vision and the local DFlash-2 drafter (up to 8 draft tokens, with automatic suffix lookahead). The benchmark uses Shodan's Strata provider and a separate configuration in the run directory, leaving existing Shodan settings unchanged. The model name is `muse-glimmer-1.5`.
+Strata uses the local ISTA IQ3_S model at `text/models/muse-glimmer-1.5-30b/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf`, the Nix-built `gfx1200` HIP engine, a 200,000-token context and q4_0 global KV cache. It serves on `127.0.0.1:18080` with CPU vision and the local DFlash-2 drafter (up to 8 draft tokens, with automatic suffix lookahead). The benchmark uses Shodan's Strata provider and a separate configuration in the run directory, leaving existing Shodan settings unchanged. The model name is `muse-glimmer-1.5`.
 
 Run `strata-server` from the repository to start the same server configuration independently. Both commands use a generated profile rather than `strata launch`, which downloads its own engine. A direct server run stores its generated tokenizer and profile in `log/strata`; a benchmark stores them in the run directory.
 
