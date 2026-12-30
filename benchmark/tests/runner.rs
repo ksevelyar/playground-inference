@@ -79,7 +79,8 @@ printf '{"status":"completed","duration":306.9,"provider_duration":59.9,"output_
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.starts_with("duration: 5m 6s\noutput_tokens_per_second: 35.8\nprovider_duration: 59s\nstatus: completed\nfinal_message: hello\nworld\n"));
+    assert!(stdout.contains("duration: 5m 6s\noutput_tokens_per_second: 35.8\nprovider_duration: 59s\nstatus: completed\nfinal_message: hello\nworld\n"));
+    assert!(stdout.ends_with("final_message: hello\nworld\n"));
     assert!(stdout.contains("peak_ram_used: "));
     assert!(stdout.contains("peak_vram_used: "));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -99,7 +100,22 @@ printf '{"status":"completed","duration":306.9,"provider_duration":59.9,"output_
     );
     let workspace = fs::read_to_string(root.path().join("workspace")).unwrap();
     let workspace = Path::new(workspace.trim());
-    assert!(workspace.starts_with(root.path().join("agent-benchmarks")));
+    assert_eq!(workspace.file_name().unwrap(), "workspace");
+    let run_directory = workspace.parent().unwrap();
+    assert_eq!(
+        run_directory.parent().unwrap(),
+        root.path().join("agent-benchmarks")
+    );
+    let run_name = run_directory.file_name().unwrap().to_str().unwrap();
+    let timestamp = run_name.strip_prefix("openrouter-test-model-").unwrap();
+    assert_eq!(timestamp.len(), 17);
+    for (index, byte) in timestamp.bytes().enumerate() {
+        match index {
+            2 | 5 | 11 | 14 => assert_eq!(byte, b'-'),
+            8 => assert_eq!(byte, b'_'),
+            _ => assert!(byte.is_ascii_digit()),
+        }
+    }
     assert_eq!(
         fs::read_to_string(workspace.join("src/main.rs")).unwrap(),
         "changed"
@@ -144,7 +160,7 @@ fn use_configured_benchmark_root_and_format_duration_boundary() {
     assert!(
         output
             .stdout
-            .starts_with(b"duration: 60s\nprovider_duration: 1m 1s\n")
+            .ends_with(b"duration: 60s\nprovider_duration: 1m 1s\n")
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     let workspace = stderr
@@ -162,7 +178,7 @@ fn reject_invalid_report_durations() {
             &root.path().join("bin/shdn"),
             &format!("printf '{{\"duration\":{duration}}}\\n'"),
         );
-        let output = create_command(root.path(), "openrouter", "asteroids", "test-model")
+        let output = create_command(root.path(), "openrouter", "asteroids", duration)
             .output()
             .unwrap();
         assert!(!output.status.success(), "accepted duration {duration}");
@@ -244,7 +260,7 @@ fn show_results_when_shodan_fails() {
         .unwrap();
     assert!(!output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.starts_with("status: failed\n"));
+    assert!(stdout.contains("status: failed\n"));
     assert!(stdout.contains("peak_ram_used: "));
     assert!(stdout.contains("peak_vram_used: "));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -328,7 +344,7 @@ fn manage_local_provider_lifecycle() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(output.stdout.starts_with(b"status: completed\n"));
+    assert!(output.stdout.ends_with(b"status: completed\n"));
     assert!(
         fs::read_to_string(root.path().join("model-request"))
             .unwrap()
@@ -381,14 +397,14 @@ fn manage_local_provider_lifecycle() {
     );
 
     write_script(&root.path().join("bin/shdn"), "exit 2");
-    let output = create_command(root.path(), "llama", "asteroids", "test-model")
+    let output = create_command(root.path(), "llama", "asteroids", "failure-model")
         .output()
         .unwrap();
     assert!(!output.status.success());
     assert!(TcpListener::bind("127.0.0.1:8080").is_ok());
 
     let occupied = TcpListener::bind("127.0.0.1:8080").unwrap();
-    let output = create_command(root.path(), "llama", "asteroids", "test-model")
+    let output = create_command(root.path(), "llama", "asteroids", "occupied-model")
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -469,7 +485,7 @@ fn interrupt_run_and_check_workspace(root: &Path, provider: &str) {
         &root.join("bin/shdn"),
         "pwd > \"$TEST_ROOT/workspace\"; while :; do :; done",
     );
-    let child = create_command(root, provider, "asteroids", "test-model")
+    let child = create_command(root, provider, "asteroids", "interrupted-model")
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

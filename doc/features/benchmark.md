@@ -5,11 +5,11 @@
 * User can run `benchmark <provider> <benchmark-name> --model <model>` for a task directory in `benchmark/tasks/`.
 * User can benchmark the Asteroids starter in `benchmark/tasks/asteroids/`.
 * Each run uses a separate copy of the starter, leaves the original unchanged, and preserves the workspace for inspection.
-* Runs are stored under `~/agent-benchmarks` by default, or under the directory specified by `BENCHMARK_ROOT`. The directory is created if needed.
+* Runs are stored under `~/agent-benchmarks` by default, or under the directory specified by `BENCHMARK_ROOT`. The directory is created if needed. Each workspace is named `<provider>-<model>-<yy-mm-dd_hh-mm-ss>/workspace` using local time; characters other than ASCII letters, digits, `.`, `_`, and `-` in provider and model names are replaced with `-`. An existing run directory is never overwritten.
 * Report durations in whole seconds, truncating fractions; show minutes and remaining seconds for durations over 60 seconds.
 * User sees the workspace and diagnostic log paths, including on failure or interruption.
 * The benchmark uses Shodan with a blank system prompt and the benchmark prompt.
-* User sees Shodan's benchmark results, including the final response and measurements.
+* User sees Shodan's benchmark results and measurements, with the final response as the last field.
 * User sees sampled peak host RAM usage and peak VRAM usage on the AMD GPU with the most VRAM, including on failure or interruption.
 * User can select `radiance`, `llama`, `strata`, or a configured cloud provider.
 * For `radiance`, `llama`, and `strata`, the runner starts the provider before the benchmark

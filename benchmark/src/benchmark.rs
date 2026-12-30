@@ -150,7 +150,38 @@ async fn start_provider(
     Ok(Some(server))
 }
 
-async fn run_benchmark(arguments: Arguments) -> Result<()> {
+fn directory_component(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+fn timestamp() -> Result<String> {
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
+    if unsafe { libc::localtime_r(&now, local.as_mut_ptr()) }.is_null() {
+        return Err("cannot determine local time".into());
+    }
+    let local = unsafe { local.assume_init() };
+    Ok(format!(
+        "{:02}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        (local.tm_year + 1900) % 100,
+        local.tm_mon + 1,
+        local.tm_mday,
+        local.tm_hour,
+        local.tm_min,
+        local.tm_sec
+    ))
+}
+
+async fn run_benchmark(arguments: Arguments, report: &mut Option<Vec<u8>>) -> Result<()> {
     let root = find_repository_root()?;
     let tasks = root.join("benchmark/tasks").canonicalize()?;
     let name = Path::new(&arguments.benchmark);
@@ -174,11 +205,15 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
             .join("agent-benchmarks"),
     };
     fs::create_dir_all(&benchmark_root)?;
-    let run_directory = tempfile::Builder::new()
-        .prefix("benchmark-")
-        .tempdir_in(benchmark_root)?
-        .keep()
-        .canonicalize()?;
+    let name = format!(
+        "{}-{}-{}",
+        directory_component(&arguments.provider),
+        directory_component(&arguments.model),
+        timestamp()?
+    );
+    let run_directory = benchmark_root.join(name);
+    fs::create_dir(&run_directory)?;
+    let run_directory = run_directory.canonicalize()?;
     let workspace = run_directory.join("workspace");
     let log_path = run_directory.join("run.log");
     fs::create_dir(&workspace)?;
@@ -244,7 +279,7 @@ async fn run_benchmark(arguments: Arguments) -> Result<()> {
         server.stop().await?;
     }
     if status.success() || !output.is_empty() {
-        print_report(&output)?;
+        *report = Some(output);
     }
     if !status.success() {
         return Err(format!("Shodan failed: {status}").into());
@@ -263,13 +298,15 @@ pub async fn run() {
             }
         };
     let memory = MemoryMonitor::start();
+    let mut report = None;
     let result = tokio::select! {
-        result = run_benchmark(arguments) => result,
+        result = run_benchmark(arguments, &mut report) => result,
         _ = tokio::signal::ctrl_c() => Err("interrupted".into()),
         _ = terminate.recv() => Err("terminated".into()),
     };
     memory.stop().await;
-    if let Err(error) = result {
+    let report_result = report.as_deref().map_or(Ok(()), print_report);
+    if let Err(error) = result.and(report_result) {
         eprintln!("benchmark: {error}");
         std::process::exit(1);
     }
