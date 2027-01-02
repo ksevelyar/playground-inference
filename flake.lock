@@ -62,11 +62,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1798587295,
-        "narHash": "sha256-/89+FLZYba+++vjhUwjBE9U8Dn3+giDROma1jfgnJwc=",
+        "lastModified": 1798906289,
+        "narHash": "sha256-0ev9WJAfoRaPPTNoVJY8zDNQCgPPwgQ/4Dw/8hNmuxA=",
         "owner": "ksevelyar",
         "repo": "shodan",
-        "rev": "f22deac56d894b2d701eeb6c827fecbfb639783a",
+        "rev": "7981b7df7639284cb6fb29a8038fbf4953f5252a",
         "type": "github"
       },
       "original": {
